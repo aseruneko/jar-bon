@@ -31,6 +31,18 @@ export default function Home({ data }: PageProps<AuthPageData>) {
             src="/literary-girl.png"
             alt="メガネをかけた文学少女のイラスト"
           />
+          <div class="feature-panel">
+            <p class="status-label">できること</p>
+            <p>
+              友だちと部屋を作り、タイトルと本文を順番に受け渡しながら複数の小説を同時に完成させます。
+            </p>
+            <p>
+              完成後は作品閲覧、投票、AI感想、URL限定公開まで楽しめます。
+            </p>
+          </div>
+          <a class="public-rooms-link" href="/public-rooms">
+            公開された作品を読む
+          </a>
         </div>
 
         <HomeApp

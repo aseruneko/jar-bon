@@ -5,6 +5,9 @@ import {
 } from "@supabase/supabase-js";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import AozoraRubyText from "../components/AozoraRubyText.tsx";
+import FinishedNovels, {
+  type FinishedNovel,
+} from "../components/FinishedNovels.tsx";
 import RichTextEditor from "../components/RichTextEditor.tsx";
 import RichTextRenderer from "../components/RichTextRenderer.tsx";
 import {
@@ -24,6 +27,7 @@ type ViewState =
   | "checking"
   | "needs-auth"
   | "joining"
+  | "public-ready"
   | "ready"
   | "saving"
   | "error";
@@ -40,6 +44,7 @@ type RoomState = {
   assignmentMode: "fixed" | "random";
   writingMode: "standard" | "rich";
   votingEnabled: boolean;
+  isPublic: boolean;
 };
 
 type Member = {
@@ -72,20 +77,13 @@ type GameState = {
   nudges: ProgressNudge[];
 };
 
-type FinishedNovel = {
-  novelId: string;
-  title: string;
-  ownerUsername: string;
-  pages: FinishedPage[];
-  aiReview: AiReview | null;
-};
-
-type FinishedPage = {
-  pageNumber: number;
-  body: string;
-  bodyFormat: "standard" | "rich";
-  bodyRich: RichTextNode | null;
-  authorUsername: string;
+type PublicRoomState = {
+  room: {
+    id: string;
+    currentPhase: "finished";
+    isPublic: boolean;
+  };
+  results: FinishedNovel[];
 };
 
 type VoteCategory = "favorite" | "want_sequel" | "chaos";
@@ -98,11 +96,6 @@ type VoteResult = {
 type ProgressNudge = {
   id: string;
   message: string;
-  createdAt: string;
-};
-
-type AiReview = {
-  reviewText: string;
   createdAt: string;
 };
 
@@ -159,7 +152,12 @@ export default function RoomLobby(
   );
   const [message, setMessage] = useState("");
   const [nudgeSaving, setNudgeSaving] = useState(false);
+  const [publishSaving, setPublishSaving] = useState(false);
+  const [deleteSaving, setDeleteSaving] = useState(false);
   const [aiReviewingNovelId, setAiReviewingNovelId] = useState("");
+  const [publicRoomState, setPublicRoomState] = useState<
+    PublicRoomState | null
+  >(null);
   const [now, setNow] = useState(Date.now());
   const [loadedDraftKey, setLoadedDraftKey] = useState("");
 
@@ -227,6 +225,19 @@ export default function RoomLobby(
     setViewState("ready");
   }
 
+  async function loadPublicRoom(client: SupabaseClient) {
+    const { data, error } = await client.rpc("get_public_finished_room", {
+      target_room_id: roomId,
+    });
+
+    if (error || !data) return false;
+
+    setPublicRoomState(data as PublicRoomState);
+    setMessage("");
+    setViewState("public-ready");
+    return true;
+  }
+
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
@@ -283,6 +294,9 @@ export default function RoomLobby(
 
       const sessionUser = data.session?.user ?? null;
       if (!sessionUser) {
+        const loadedPublicRoom = await loadPublicRoom(client);
+        if (loadedPublicRoom || !isMounted) return;
+
         setViewState("needs-auth");
         return;
       }
@@ -290,7 +304,11 @@ export default function RoomLobby(
       setUser(sessionUser);
       setViewState("joining");
       const joined = await joinRoom(client);
-      if (!joined || !isMounted) return;
+      if (!joined || !isMounted) {
+        const loadedPublicRoom = await loadPublicRoom(client);
+        if (!loadedPublicRoom && isMounted) setViewState("error");
+        return;
+      }
       await loadGameState(client);
     }
 
@@ -654,6 +672,49 @@ export default function RoomLobby(
     await loadGameState(supabase);
   }
 
+  async function handlePublishRoom() {
+    if (!supabase) return;
+
+    setMessage("");
+    setPublishSaving(true);
+    const { error } = await supabase.rpc("publish_finished_room", {
+      target_room_id: roomId,
+    });
+
+    setPublishSaving(false);
+
+    if (error) {
+      setMessage(error.message);
+      return;
+    }
+
+    await loadGameState(supabase);
+  }
+
+  async function handleDeleteRoom() {
+    if (!supabase) return;
+
+    const confirmed = globalThis.confirm(
+      "この部屋を削除します。小説、ページ、投票、AI感想もすべて削除されます。この操作は元に戻せません。",
+    );
+    if (!confirmed) return;
+
+    setMessage("");
+    setDeleteSaving(true);
+    const { error } = await supabase.rpc("delete_owned_room", {
+      target_room_id: roomId,
+    });
+
+    setDeleteSaving(false);
+
+    if (error) {
+      setMessage(error.message);
+      return;
+    }
+
+    handleBackHome();
+  }
+
   function handleBackHome() {
     globalThis.location.href = "/";
   }
@@ -692,6 +753,28 @@ export default function RoomLobby(
             ? "セッションを確認しています。"
             : "部屋に参加しています。"}
         </p>
+      </div>
+    );
+  }
+
+  if (viewState === "public-ready" && publicRoomState) {
+    return (
+      <div class="auth-card lobby-card">
+        <p class="status-label">公開中</p>
+        <h2>完成作品</h2>
+        <p class="muted">
+          この部屋は全体に公開されています。
+        </p>
+        <div class="results-block public-results-block">
+          <FinishedNovels novels={publicRoomState.results} />
+        </div>
+        <button
+          type="button"
+          class="secondary-button"
+          onClick={handleBackHome}
+        >
+          トップページに戻る
+        </button>
       </div>
     );
   }
@@ -743,6 +826,11 @@ export default function RoomLobby(
           <p class="muted">
             投票: {room.votingEnabled ? "あり" : "なし"}
           </p>
+          {room.currentPhase === "finished" && (
+            <p class="muted">
+              公開: {room.isPublic ? "公開中" : "非公開"}
+            </p>
+          )}
         </div>
       )}
 
@@ -1061,31 +1149,28 @@ export default function RoomLobby(
       {room.currentPhase === "finished" && (
         <div class="results-block">
           <p class="muted">全ページの執筆が完了しました。</p>
-          {gameState?.results.map((novel) => (
-            <article class="result-novel" key={novel.novelId}>
-              <p class="status-label">{novel.ownerUsername} の小説</p>
-              <h3>
-                <AozoraRubyText text={novel.title} />
-              </h3>
-              {novel.pages.map((page) => (
-                <section class="result-page" key={page.pageNumber}>
-                  <p class="field-label">
-                    {page.pageNumber}ページ目 / {page.authorUsername}
-                  </p>
-                  <div class="result-page-body">
-                    {renderTextBody(page.body, page.bodyFormat, page.bodyRich)}
-                  </div>
-                </section>
-              ))}
-              <section class="ai-review-block">
-                <p class="status-label">AI感想</p>
-                {novel.aiReview?.reviewText
-                  ? (
-                    <p class="ai-review-text">
-                      {novel.aiReview.reviewText}
-                    </p>
-                  )
-                  : (
+
+          {isOwner && !room.isPublic && (
+            <button
+              type="button"
+              class="secondary-button"
+              disabled={publishSaving}
+              onClick={handlePublishRoom}
+            >
+              {publishSaving ? "公開しています" : "全体に公開する"}
+            </button>
+          )}
+
+          {room.isPublic && (
+            <p class="published-note">この部屋は公開中です。</p>
+          )}
+
+          {gameState && (
+            <FinishedNovels
+              novels={gameState.results}
+              renderAiReviewAction={(novel) => (
+                <>
+                  {!novel.aiReview?.reviewText && (
                     <button
                       type="button"
                       class="secondary-button"
@@ -1097,9 +1182,10 @@ export default function RoomLobby(
                         : "AIに感想を書いてもらう"}
                     </button>
                   )}
-              </section>
-            </article>
-          ))}
+                </>
+              )}
+            />
+          )}
 
           {room.votingEnabled && gameState && (
             <section class="voting-block">
@@ -1170,6 +1256,23 @@ export default function RoomLobby(
       )}
 
       {message && <p class="form-message" role="status">{message}</p>}
+
+      {isOwner && (
+        <section class="danger-zone">
+          <p class="status-label">危険な操作</p>
+          <p class="muted">
+            この部屋と、関連する小説・ページ・投票・AI感想を削除します。
+          </p>
+          <button
+            type="button"
+            class="danger-button"
+            disabled={deleteSaving}
+            onClick={handleDeleteRoom}
+          >
+            {deleteSaving ? "削除しています" : "部屋を削除する"}
+          </button>
+        </section>
+      )}
 
       <button
         type="button"

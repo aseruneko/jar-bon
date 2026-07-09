@@ -382,6 +382,9 @@ export default function HomeApp(
       >
         {state === "creating" ? "部屋を作っています" : "部屋を作る"}
       </button>
+      <a class="secondary-link-button" href="/public-rooms">
+        公開された作品を読む
+      </a>
 
       <section class="joined-rooms-block">
         <p class="field-label">参加した部屋</p>
