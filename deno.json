@@ -3,6 +3,7 @@
     "dev": "deno run -A --env-file --watch=static/,routes/,islands/ dev.ts",
     "start": "deno run -A --env-file main.ts",
     "manifest": "deno run -A --env-file dev.ts --manifest",
+    "build": "deno run -A dev.ts build",
     "check": "deno fmt --check . && deno lint && deno check **/*.ts **/*.tsx"
   },
   "imports": {
