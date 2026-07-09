@@ -40,9 +40,6 @@ export default function Home({ data }: PageProps<AuthPageData>) {
               完成後は作品閲覧、投票、AI感想、URL限定公開まで楽しめます。
             </p>
           </div>
-          <a class="public-rooms-link" href="/public-rooms">
-            公開された作品を読む
-          </a>
         </div>
 
         <HomeApp

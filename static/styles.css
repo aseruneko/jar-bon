@@ -69,7 +69,6 @@ textarea {
   width: min(420px, 100%);
 }
 
-.public-rooms-link,
 .secondary-link-button {
   align-items: center;
   border: 1px solid var(--line);
@@ -84,14 +83,8 @@ textarea {
   text-decoration: none;
 }
 
-.public-rooms-link:hover,
 .secondary-link-button:hover {
   background: rgb(36 31 26 / 6%);
-}
-
-.public-rooms-link {
-  background: rgb(255 250 240 / 76%);
-  width: min(420px, 100%);
 }
 
 .feature-panel {
