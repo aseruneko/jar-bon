@@ -261,6 +261,7 @@ button:disabled {
 .joined-room-list span {
   font-weight: 800;
   line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 
 .joined-room-list b {

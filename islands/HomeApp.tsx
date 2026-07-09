@@ -22,6 +22,7 @@ type Profile = {
 type JoinedRoom = {
   id: string;
   ownerId: string;
+  title: string | null;
   currentPhase: "waiting" | "title" | "page" | "finished";
   currentPage: number;
   pageCount: number;
@@ -41,6 +42,11 @@ type RoomRow = {
   current_page: number;
   page_count: number;
   created_at: string;
+};
+
+type NovelRow = {
+  room_id: string;
+  title: string | null;
 };
 
 function makeClient(
@@ -115,6 +121,21 @@ export default function HomeApp(
         (roomRows ?? []).map((room) => [room.id, room]),
       );
 
+      const { data: novelRows, error: novelError } = await client
+        .from("novels")
+        .select("room_id, title")
+        .eq("owner_id", sessionUser.id)
+        .in("room_id", roomIds)
+        .returns<NovelRow[]>();
+
+      if (novelError) {
+        throw novelError;
+      }
+
+      const titlesByRoomId = new Map(
+        (novelRows ?? []).map((novel) => [novel.room_id, novel.title]),
+      );
+
       return (memberRows ?? []).flatMap((memberRow) => {
         const room = roomsById.get(memberRow.room_id);
         if (!room) return [];
@@ -122,6 +143,7 @@ export default function HomeApp(
         return [{
           id: room.id,
           ownerId: room.owner_id,
+          title: titlesByRoomId.get(room.id) ?? null,
           currentPhase: room.current_phase,
           currentPage: room.current_page,
           pageCount: room.page_count,
@@ -254,6 +276,12 @@ export default function HomeApp(
     return "完了";
   }
 
+  function formatRoomTitle(room: JoinedRoom) {
+    if (room.title) return room.title;
+    if (room.currentPhase === "waiting") return "待合中の部屋";
+    return "タイトル未提出";
+  }
+
   if (state === "checking") {
     return (
       <div class="auth-card" aria-live="polite">
@@ -299,11 +327,7 @@ export default function HomeApp(
               {joinedRooms.map((room) => (
                 <li key={room.id}>
                   <a href={`/rooms/${room.id}`}>
-                    <span>
-                      {room.ownerId === user?.id
-                        ? "自分の部屋"
-                        : "参加した部屋"}
-                    </span>
+                    <span>{formatRoomTitle(room)}</span>
                     <b>{formatRoomPhase(room)}</b>
                     <small>
                       参加 {formatRoomDate(room.joinedAt)}
