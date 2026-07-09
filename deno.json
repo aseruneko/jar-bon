@@ -11,11 +11,21 @@
     "@preact/signals": "https://esm.sh/*@preact/signals@1.2.2",
     "@preact/signals-core": "https://esm.sh/*@preact/signals-core@1.5.1",
     "@supabase/supabase-js": "https://esm.sh/@supabase/supabase-js@2.45.4?target=es2022",
+    "@tiptap/core": "https://esm.sh/@tiptap/core@3.27.3?target=es2022",
+    "@tiptap/extension-color": "https://esm.sh/@tiptap/extension-color@3.27.3?target=es2022",
+    "@tiptap/extension-text-style": "https://esm.sh/@tiptap/extension-text-style@3.27.3?target=es2022",
+    "@tiptap/starter-kit": "https://esm.sh/@tiptap/starter-kit@3.27.3?target=es2022",
     "preact": "https://esm.sh/preact@10.22.0",
     "preact/": "https://esm.sh/preact@10.22.0/"
   },
   "compilerOptions": {
     "jsx": "react-jsx",
     "jsxImportSource": "preact"
+  },
+  "fmt": {
+    "exclude": ["_fresh"]
+  },
+  "lint": {
+    "exclude": ["_fresh"]
   }
 }

@@ -5,6 +5,12 @@ import {
 } from "@supabase/supabase-js";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import AozoraRubyText from "../components/AozoraRubyText.tsx";
+import RichTextEditor from "../components/RichTextEditor.tsx";
+import RichTextRenderer from "../components/RichTextRenderer.tsx";
+import {
+  emptyRichTextDocument,
+  type RichTextNode,
+} from "../components/richTextConfig.ts";
 import LoginForm, { type AuthProfile } from "./LoginForm.tsx";
 
 type Props = {
@@ -32,6 +38,8 @@ type RoomState = {
   timerMinutes: number | null;
   phaseStartedAt: string | null;
   assignmentMode: "fixed" | "random";
+  writingMode: "standard" | "rich";
+  votingEnabled: boolean;
 };
 
 type Member = {
@@ -45,6 +53,8 @@ type Assignment = {
   novelId: string;
   title: string;
   previousPage: string | null;
+  previousPageFormat: "standard" | "rich";
+  previousPageRichContent: RichTextNode | null;
 };
 
 type GameState = {
@@ -54,7 +64,12 @@ type GameState = {
   hasSubmitted: boolean;
   ownTitle: string | null;
   ownPageBody: string | null;
+  ownPageBodyFormat: "standard" | "rich";
+  ownPageRichContent: RichTextNode | null;
   results: FinishedNovel[];
+  ownVotes: Partial<Record<VoteCategory, string>>;
+  voteResults: Partial<Record<VoteCategory, VoteResult[]>>;
+  nudges: ProgressNudge[];
 };
 
 type FinishedNovel = {
@@ -67,8 +82,29 @@ type FinishedNovel = {
 type FinishedPage = {
   pageNumber: number;
   body: string;
+  bodyFormat: "standard" | "rich";
+  bodyRich: RichTextNode | null;
   authorUsername: string;
 };
+
+type VoteCategory = "favorite" | "want_sequel" | "chaos";
+
+type VoteResult = {
+  novelId: string;
+  voteCount: number;
+};
+
+type ProgressNudge = {
+  id: string;
+  message: string;
+  createdAt: string;
+};
+
+const voteCategories: { category: VoteCategory; label: string }[] = [
+  { category: "favorite", label: "一番好き" },
+  { category: "want_sequel", label: "続きが読みたい" },
+  { category: "chaos", label: "一番カオス" },
+];
 
 function makeClient(
   supabaseUrl: string,
@@ -102,9 +138,21 @@ export default function RoomLobby(
   const [assignmentModeInput, setAssignmentModeInput] = useState<
     "fixed" | "random"
   >("fixed");
+  const [writingModeInput, setWritingModeInput] = useState<
+    "standard" | "rich"
+  >("standard");
+  const [votingEnabledInput, setVotingEnabledInput] = useState(false);
+  const [voteSelection, setVoteSelection] = useState<
+    Partial<Record<VoteCategory, string>>
+  >({});
   const [titleInput, setTitleInput] = useState("");
   const [bodyInput, setBodyInput] = useState("");
+  const [richBodyText, setRichBodyText] = useState("");
+  const [richBodyContent, setRichBodyContent] = useState<RichTextNode>(
+    emptyRichTextDocument(),
+  );
   const [message, setMessage] = useState("");
+  const [nudgeSaving, setNudgeSaving] = useState(false);
   const [now, setNow] = useState(Date.now());
   const [loadedDraftKey, setLoadedDraftKey] = useState("");
 
@@ -117,13 +165,19 @@ export default function RoomLobby(
   const room = gameState?.room ?? null;
   const members = gameState?.members ?? [];
   const isOwner = Boolean(user && room && user.id === room.ownerId);
+  const isWritingPhase = room?.currentPhase === "title" ||
+    room?.currentPhase === "page";
+  const pendingMembers = isWritingPhase
+    ? members.filter((member) => !member.hasSubmitted)
+    : [];
+  const canNudge = Boolean(
+    gameState?.hasSubmitted && pendingMembers.length > 0,
+  );
+  const visibleNudges = gameState?.hasSubmitted ? [] : gameState?.nudges ?? [];
   const timerRemainingMs = room?.currentPhase === "page" &&
       room.timerMinutes && room.phaseStartedAt
-    ? Math.max(
-      0,
-      new Date(room.phaseStartedAt).getTime() +
-        room.timerMinutes * 60 * 1000 - now,
-    )
+    ? new Date(room.phaseStartedAt).getTime() +
+      room.timerMinutes * 60 * 1000 - now
     : null;
 
   async function joinRoom(client: SupabaseClient) {
@@ -155,6 +209,9 @@ export default function RoomLobby(
     setGameState(nextState);
     setPageCountInput(nextState.room.pageCount);
     setAssignmentModeInput(nextState.room.assignmentMode);
+    setWritingModeInput(nextState.room.writingMode);
+    setVotingEnabledInput(nextState.room.votingEnabled);
+    setVoteSelection(nextState.ownVotes ?? {});
     setTimerInput(
       nextState.room.timerMinutes === null
         ? ""
@@ -177,6 +234,7 @@ export default function RoomLobby(
       gameState.room.currentPage,
       gameState.ownTitle ?? "",
       gameState.ownPageBody ?? "",
+      JSON.stringify(gameState.ownPageRichContent ?? null),
     ].join(":");
 
     if (draftKey === loadedDraftKey) return;
@@ -187,6 +245,10 @@ export default function RoomLobby(
 
     if (gameState.room.currentPhase === "page") {
       setBodyInput(gameState.ownPageBody ?? "");
+      setRichBodyText(gameState.ownPageBody ?? "");
+      setRichBodyContent(
+        gameState.ownPageRichContent ?? emptyRichTextDocument(),
+      );
     }
 
     setLoadedDraftKey(draftKey);
@@ -288,6 +350,26 @@ export default function RoomLobby(
         },
         reload,
       )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "novel_votes",
+          filter: `room_id=eq.${roomId}`,
+        },
+        reload,
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "progress_nudges",
+          filter: `room_id=eq.${roomId}`,
+        },
+        reload,
+      )
       .subscribe();
 
     return () => {
@@ -366,6 +448,44 @@ export default function RoomLobby(
     await loadGameState(supabase);
   }
 
+  async function handleSetWritingMode() {
+    if (!supabase) return;
+
+    setMessage("");
+    setViewState("saving");
+    const { error } = await supabase.rpc("set_room_writing_mode", {
+      target_room_id: roomId,
+      next_writing_mode: writingModeInput,
+    });
+
+    if (error) {
+      setMessage(error.message);
+      setViewState("ready");
+      return;
+    }
+
+    await loadGameState(supabase);
+  }
+
+  async function handleSetVotingEnabled() {
+    if (!supabase) return;
+
+    setMessage("");
+    setViewState("saving");
+    const { error } = await supabase.rpc("set_room_voting_enabled", {
+      target_room_id: roomId,
+      next_voting_enabled: votingEnabledInput,
+    });
+
+    if (error) {
+      setMessage(error.message);
+      setViewState("ready");
+      return;
+    }
+
+    await loadGameState(supabase);
+  }
+
   async function handleStartGame() {
     if (!supabase) return;
 
@@ -406,13 +526,45 @@ export default function RoomLobby(
 
   async function handleSubmitPage(event: Event) {
     event.preventDefault();
-    if (!supabase) return;
+    if (!supabase || !room) return;
 
     setMessage("");
     setViewState("saving");
-    const { error } = await supabase.rpc("submit_page", {
+    const { error } = room.writingMode === "rich"
+      ? await supabase.rpc("submit_rich_page", {
+        target_room_id: roomId,
+        next_body: richBodyText,
+        next_body_rich: richBodyContent,
+      })
+      : await supabase.rpc("submit_page", {
+        target_room_id: roomId,
+        next_body: bodyInput,
+      });
+
+    if (error) {
+      setMessage(error.message);
+      setViewState("ready");
+      return;
+    }
+
+    await loadGameState(supabase);
+  }
+
+  async function handleSubmitVote(category: VoteCategory) {
+    if (!supabase) return;
+
+    const selectedNovelId = voteSelection[category];
+    if (!selectedNovelId) {
+      setMessage("投票する作品を選んでください。");
+      return;
+    }
+
+    setMessage("");
+    setViewState("saving");
+    const { error } = await supabase.rpc("submit_novel_vote", {
       target_room_id: roomId,
-      next_body: bodyInput,
+      vote_category: category,
+      target_novel_id: selectedNovelId,
     });
 
     if (error) {
@@ -424,15 +576,53 @@ export default function RoomLobby(
     await loadGameState(supabase);
   }
 
+  async function handleSendNudge() {
+    if (!supabase) return;
+
+    setMessage("");
+    setNudgeSaving(true);
+    const { error } = await supabase.rpc("send_progress_nudge", {
+      target_room_id: roomId,
+    });
+
+    setNudgeSaving(false);
+
+    if (error) {
+      setMessage(error.message);
+      return;
+    }
+
+    await loadGameState(supabase);
+  }
+
   function handleBackHome() {
     globalThis.location.href = "/";
   }
 
   function formatRemaining(ms: number) {
-    const totalSeconds = Math.ceil(ms / 1000);
+    const isOver = ms < 0;
+    const totalSeconds = Math.ceil(Math.abs(ms) / 1000);
     const minutes = Math.floor(totalSeconds / 60);
     const seconds = totalSeconds % 60;
-    return `${minutes}:${String(seconds).padStart(2, "0")}`;
+    return `${isOver ? "-" : ""}${minutes}:${String(seconds).padStart(2, "0")}`;
+  }
+
+  function renderTextBody(
+    body: string | null,
+    format: "standard" | "rich",
+    richContent: RichTextNode | null,
+  ) {
+    if (format === "rich" && richContent) {
+      return <RichTextRenderer content={richContent} />;
+    }
+
+    return <AozoraRubyText text={body ?? ""} />;
+  }
+
+  function getVoteCount(category: VoteCategory, novelId: string) {
+    return gameState?.voteResults?.[category]?.find((result) =>
+      result.novelId === novelId
+    )?.voteCount ?? 0;
   }
 
   if (viewState === "checking" || viewState === "joining") {
@@ -483,9 +673,18 @@ export default function RoomLobby(
         この URL を共有すると、友だちが同じ部屋に参加できます。
       </p>
       {room.currentPhase !== "waiting" && (
-        <p class="muted">
-          執筆順: {room.assignmentMode === "random" ? "ランダム順" : "固定順"}
-        </p>
+        <div class="room-mode-summary">
+          <p class="muted">
+            執筆順: {room.assignmentMode === "random" ? "ランダム順" : "固定順"}
+          </p>
+          <p class="muted">
+            執筆モード:{" "}
+            {room.writingMode === "rich" ? "リッチ執筆" : "標準執筆"}
+          </p>
+          <p class="muted">
+            投票: {room.votingEnabled ? "あり" : "なし"}
+          </p>
+        </div>
       )}
 
       <div class="share-row">
@@ -586,6 +785,60 @@ export default function RoomLobby(
               保存
             </button>
           </div>
+
+          <label class="field-label setting-label" htmlFor="writing-mode">
+            執筆モード
+          </label>
+          <div class="share-row">
+            <select
+              id="writing-mode"
+              value={writingModeInput}
+              disabled={!isOwner || viewState === "saving"}
+              onChange={(event) =>
+                setWritingModeInput(
+                  (event.currentTarget as HTMLSelectElement).value as
+                    | "standard"
+                    | "rich",
+                )}
+            >
+              <option value="standard">標準執筆</option>
+              <option value="rich">リッチ執筆</option>
+            </select>
+            <button
+              type="button"
+              class="secondary-button compact-button"
+              disabled={!isOwner || viewState === "saving"}
+              onClick={handleSetWritingMode}
+            >
+              保存
+            </button>
+          </div>
+
+          <label class="field-label setting-label" htmlFor="voting-enabled">
+            読了後の投票
+          </label>
+          <div class="share-row">
+            <select
+              id="voting-enabled"
+              value={votingEnabledInput ? "true" : "false"}
+              disabled={!isOwner || viewState === "saving"}
+              onChange={(event) =>
+                setVotingEnabledInput(
+                  (event.currentTarget as HTMLSelectElement).value === "true",
+                )}
+            >
+              <option value="false">なし</option>
+              <option value="true">あり</option>
+            </select>
+            <button
+              type="button"
+              class="secondary-button compact-button"
+              disabled={!isOwner || viewState === "saving"}
+              onClick={handleSetVotingEnabled}
+            >
+              保存
+            </button>
+          </div>
         </div>
       )}
 
@@ -607,6 +860,19 @@ export default function RoomLobby(
         </ul>
       </div>
 
+      {canNudge && (
+        <div class="nudge-send-block">
+          <button
+            type="button"
+            class="secondary-button"
+            disabled={nudgeSaving}
+            onClick={handleSendNudge}
+          >
+            {nudgeSaving ? "送っています" : "進捗どうですか？"}
+          </button>
+        </div>
+      )}
+
       {room.currentPhase === "waiting" && isOwner && (
         <button
           type="button"
@@ -623,6 +889,14 @@ export default function RoomLobby(
 
       {room.currentPhase === "title" && (
         <form class="writing-form" onSubmit={handleSubmitTitle}>
+          {visibleNudges.length > 0 && (
+            <div class="nudge-list" aria-live="polite">
+              {visibleNudges.map((nudge) => (
+                <p key={nudge.id}>{nudge.message}</p>
+              ))}
+            </div>
+          )}
+
           <label class="field-label" htmlFor="title-input">
             自分の小説のタイトル
           </label>
@@ -649,6 +923,14 @@ export default function RoomLobby(
 
       {room.currentPhase === "page" && gameState?.assignment && (
         <form class="writing-form" onSubmit={handleSubmitPage}>
+          {visibleNudges.length > 0 && (
+            <div class="nudge-list" aria-live="polite">
+              {visibleNudges.map((nudge) => (
+                <p key={nudge.id}>{nudge.message}</p>
+              ))}
+            </div>
+          )}
+
           <div class="page-progress-block">
             <p class="status-label">現在の執筆</p>
             <strong>{room.currentPage}ページ目</strong>
@@ -669,9 +951,13 @@ export default function RoomLobby(
             </h3>
             {gameState.assignment.previousPage
               ? (
-                <p>
-                  <AozoraRubyText text={gameState.assignment.previousPage} />
-                </p>
+                <div class="reference-content">
+                  {renderTextBody(
+                    gameState.assignment.previousPage,
+                    gameState.assignment.previousPageFormat,
+                    gameState.assignment.previousPageRichContent,
+                  )}
+                </div>
               )
               : <p class="muted">1ページ目です。タイトルから書き始めます。</p>}
           </div>
@@ -679,15 +965,31 @@ export default function RoomLobby(
           <label class="field-label" htmlFor="body-input">
             本文
           </label>
-          <textarea
-            id="body-input"
-            maxLength={4000}
-            value={bodyInput}
-            disabled={viewState === "saving"}
-            onInput={(event) =>
-              setBodyInput((event.currentTarget as HTMLTextAreaElement).value)}
-            placeholder="続きを書く"
-          />
+          {room.writingMode === "rich"
+            ? (
+              <RichTextEditor
+                disabled={viewState === "saving"}
+                initialContent={richBodyContent}
+                resetKey={loadedDraftKey}
+                onChange={(nextText, nextContent) => {
+                  setRichBodyText(nextText);
+                  setRichBodyContent(nextContent);
+                }}
+              />
+            )
+            : (
+              <textarea
+                id="body-input"
+                maxLength={4000}
+                value={bodyInput}
+                disabled={viewState === "saving"}
+                onInput={(event) =>
+                  setBodyInput(
+                    (event.currentTarget as HTMLTextAreaElement).value,
+                  )}
+                placeholder="続きを書く"
+              />
+            )}
           <button
             type="submit"
             disabled={viewState === "saving"}
@@ -711,13 +1013,79 @@ export default function RoomLobby(
                   <p class="field-label">
                     {page.pageNumber}ページ目 / {page.authorUsername}
                   </p>
-                  <p>
-                    <AozoraRubyText text={page.body} />
-                  </p>
+                  <div class="result-page-body">
+                    {renderTextBody(page.body, page.bodyFormat, page.bodyRich)}
+                  </div>
                 </section>
               ))}
             </article>
           ))}
+
+          {room.votingEnabled && gameState && (
+            <section class="voting-block">
+              <p class="status-label">読了後の投票</p>
+              {voteCategories.map(({ category, label }) => {
+                const ownVote = gameState.ownVotes?.[category] ?? "";
+                const selectedNovelId = voteSelection[category] ?? ownVote;
+
+                return (
+                  <div class="vote-category" key={category}>
+                    <div class="vote-heading">
+                      <h3>{label}</h3>
+                      {ownVote && <span>投票済み</span>}
+                    </div>
+                    <div class="share-row">
+                      <select
+                        value={selectedNovelId}
+                        disabled={viewState === "saving"}
+                        aria-label={`${label}に投票する作品`}
+                        onChange={(event) =>
+                          setVoteSelection((current) => ({
+                            ...current,
+                            [category]:
+                              (event.currentTarget as HTMLSelectElement).value,
+                          }))}
+                      >
+                        <option value="">作品を選ぶ</option>
+                        {gameState.results.map((novel) => (
+                          <option key={novel.novelId} value={novel.novelId}>
+                            {novel.title} / {novel.ownerUsername}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        class="secondary-button compact-button"
+                        disabled={viewState === "saving" || !selectedNovelId}
+                        onClick={() => handleSubmitVote(category)}
+                      >
+                        {ownVote ? "変更" : "投票"}
+                      </button>
+                    </div>
+
+                    {ownVote
+                      ? (
+                        <div class="vote-result-list">
+                          {gameState.results.map((novel) => (
+                            <div class="vote-result-row" key={novel.novelId}>
+                              <span>
+                                <AozoraRubyText text={novel.title} />
+                              </span>
+                              <b>{getVoteCount(category, novel.novelId)}票</b>
+                            </div>
+                          ))}
+                        </div>
+                      )
+                      : (
+                        <p class="muted">
+                          投票すると、このカテゴリの途中結果が見られます。
+                        </p>
+                      )}
+                  </div>
+                );
+              })}
+            </section>
+          )}
         </div>
       )}
 

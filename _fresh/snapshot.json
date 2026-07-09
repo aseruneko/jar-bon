@@ -1,5 +1,5 @@
 {
-  "build_id": "9b1eefff6be7e65975c8c51387211da408f9af21",
+  "build_id": "5e6e636deb7acda4914aefe17b698b5d457d696b",
   "files": {
     "main.js": [
       "chunk-GI7LLYGM.js",
@@ -11,38 +11,38 @@
     ],
     "signals.js": [
       "chunk-GI7LLYGM.js",
-      "chunk-EX6SY4DB.js",
+      "chunk-G4CPWP5O.js",
       "chunk-JP5XG2OT.js",
       "chunk-Z47A3HLT.js"
     ],
     "chunk-GI7LLYGM.js": [],
     "island-homeapp.js": [
-      "chunk-2BZLKAKU.js",
-      "chunk-EX6SY4DB.js",
+      "chunk-Y5H5PMII.js",
+      "chunk-G4CPWP5O.js",
       "chunk-JP5XG2OT.js",
       "chunk-VWLS366L.js",
       "chunk-Z47A3HLT.js"
     ],
     "island-loginform.js": [
-      "chunk-2BZLKAKU.js",
-      "chunk-EX6SY4DB.js",
+      "chunk-Y5H5PMII.js",
+      "chunk-G4CPWP5O.js",
       "chunk-JP5XG2OT.js",
       "chunk-VWLS366L.js",
       "chunk-Z47A3HLT.js"
     ],
     "island-roomlobby.js": [
-      "chunk-2BZLKAKU.js",
-      "chunk-EX6SY4DB.js",
+      "chunk-Y5H5PMII.js",
+      "chunk-G4CPWP5O.js",
       "chunk-JP5XG2OT.js",
       "chunk-VWLS366L.js",
       "chunk-Z47A3HLT.js"
     ],
-    "chunk-2BZLKAKU.js": [
-      "chunk-EX6SY4DB.js",
+    "chunk-Y5H5PMII.js": [
+      "chunk-G4CPWP5O.js",
       "chunk-JP5XG2OT.js",
       "chunk-VWLS366L.js"
     ],
-    "chunk-EX6SY4DB.js": [
+    "chunk-G4CPWP5O.js": [
       "chunk-JP5XG2OT.js"
     ],
     "chunk-JP5XG2OT.js": [],
