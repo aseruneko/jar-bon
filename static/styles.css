@@ -507,6 +507,22 @@ button:disabled {
   white-space: pre-wrap;
 }
 
+.ai-review-block {
+  border-top: 1px solid var(--line);
+  margin-top: 14px;
+  padding-top: 14px;
+}
+
+.ai-review-text {
+  background: rgb(47 127 117 / 7%);
+  border: 1px solid rgb(47 127 117 / 16%);
+  border-radius: 6px;
+  line-height: 1.6;
+  margin: 10px 0 0;
+  padding: 12px;
+  white-space: pre-wrap;
+}
+
 .voting-block {
   border: 1px solid rgb(47 127 117 / 20%);
   border-radius: 8px;

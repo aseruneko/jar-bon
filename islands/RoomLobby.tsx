@@ -77,6 +77,7 @@ type FinishedNovel = {
   title: string;
   ownerUsername: string;
   pages: FinishedPage[];
+  aiReview: AiReview | null;
 };
 
 type FinishedPage = {
@@ -97,6 +98,11 @@ type VoteResult = {
 type ProgressNudge = {
   id: string;
   message: string;
+  createdAt: string;
+};
+
+type AiReview = {
+  reviewText: string;
   createdAt: string;
 };
 
@@ -153,6 +159,7 @@ export default function RoomLobby(
   );
   const [message, setMessage] = useState("");
   const [nudgeSaving, setNudgeSaving] = useState(false);
+  const [aiReviewingNovelId, setAiReviewingNovelId] = useState("");
   const [now, setNow] = useState(Date.now());
   const [loadedDraftKey, setLoadedDraftKey] = useState("");
 
@@ -366,6 +373,16 @@ export default function RoomLobby(
           event: "*",
           schema: "public",
           table: "progress_nudges",
+          filter: `room_id=eq.${roomId}`,
+        },
+        reload,
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "novel_ai_reviews",
           filter: `room_id=eq.${roomId}`,
         },
         reload,
@@ -589,6 +606,48 @@ export default function RoomLobby(
 
     if (error) {
       setMessage(error.message);
+      return;
+    }
+
+    await loadGameState(supabase);
+  }
+
+  async function handleCreateAiReview(novelId: string) {
+    if (!supabase) return;
+
+    setMessage("");
+    setAiReviewingNovelId(novelId);
+
+    const { data: sessionData, error: sessionError } = await supabase.auth
+      .getSession();
+    const token = sessionData.session?.access_token ?? "";
+
+    if (sessionError || !token) {
+      setAiReviewingNovelId("");
+      setMessage(sessionError?.message ?? "Authentication is required");
+      return;
+    }
+
+    const response = await fetch(
+      `/api/rooms/${encodeURIComponent(roomId)}/novels/${
+        encodeURIComponent(novelId)
+      }/ai-review`,
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${token}`,
+        },
+      },
+    );
+
+    const responseJson = await response.json().catch(() => null) as
+      | { error?: string }
+      | null;
+
+    setAiReviewingNovelId("");
+
+    if (!response.ok) {
+      setMessage(responseJson?.error ?? "AI感想を生成できませんでした。");
       return;
     }
 
@@ -1018,6 +1077,27 @@ export default function RoomLobby(
                   </div>
                 </section>
               ))}
+              <section class="ai-review-block">
+                <p class="status-label">AI感想</p>
+                {novel.aiReview?.reviewText
+                  ? (
+                    <p class="ai-review-text">
+                      {novel.aiReview.reviewText}
+                    </p>
+                  )
+                  : (
+                    <button
+                      type="button"
+                      class="secondary-button"
+                      disabled={aiReviewingNovelId === novel.novelId}
+                      onClick={() => handleCreateAiReview(novel.novelId)}
+                    >
+                      {aiReviewingNovelId === novel.novelId
+                        ? "感想を書いています"
+                        : "AIに感想を書いてもらう"}
+                    </button>
+                  )}
+              </section>
             </article>
           ))}
 

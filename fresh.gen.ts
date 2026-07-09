@@ -3,6 +3,7 @@
 // This file is automatically updated during development when running `dev.ts`.
 
 import * as $_app from "./routes/_app.tsx";
+import * as $api_rooms_roomId_novels_novelId_ai_review from "./routes/api/rooms/[roomId]/novels/[novelId]/ai-review.ts";
 import * as $index from "./routes/index.tsx";
 import * as $login from "./routes/login.tsx";
 import * as $rooms_id_ from "./routes/rooms/[id].tsx";
@@ -14,6 +15,8 @@ import type { Manifest } from "$fresh/server.ts";
 const manifest = {
   routes: {
     "./routes/_app.tsx": $_app,
+    "./routes/api/rooms/[roomId]/novels/[novelId]/ai-review.ts":
+      $api_rooms_roomId_novels_novelId_ai_review,
     "./routes/index.tsx": $index,
     "./routes/login.tsx": $login,
     "./routes/rooms/[id].tsx": $rooms_id_,
