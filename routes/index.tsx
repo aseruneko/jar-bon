@@ -26,10 +26,11 @@ export default function Home({ data }: PageProps<AuthPageData>) {
       <section class="auth-panel" aria-labelledby="page-title">
         <div class="brand-block">
           <p class="eyebrow">Jar Bon</p>
-          <h1 id="page-title">今日の名前を決める</h1>
-          <p class="lead">
-            メールなしで、すぐにリレー小説の部屋へ入れるようにします。
-          </p>
+          <img
+            class="home-illustration"
+            src="/literary-girl.png"
+            alt="メガネをかけた文学少女のイラスト"
+          />
         </div>
 
         <HomeApp

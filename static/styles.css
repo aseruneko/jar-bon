@@ -59,6 +59,16 @@ textarea {
   padding: 8px;
 }
 
+.home-illustration {
+  aspect-ratio: 4 / 5;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  display: block;
+  object-fit: cover;
+  width: min(420px, 100%);
+}
+
 .eyebrow {
   margin: 0 0 12px;
   color: var(--accent-strong);
