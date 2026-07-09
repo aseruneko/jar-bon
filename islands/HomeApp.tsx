@@ -19,6 +19,30 @@ type Profile = {
   username: string;
 };
 
+type JoinedRoom = {
+  id: string;
+  ownerId: string;
+  currentPhase: "waiting" | "title" | "page" | "finished";
+  currentPage: number;
+  pageCount: number;
+  createdAt: string;
+  joinedAt: string;
+};
+
+type RoomMemberRow = {
+  room_id: string;
+  joined_at: string;
+};
+
+type RoomRow = {
+  id: string;
+  owner_id: string;
+  current_phase: "waiting" | "title" | "page" | "finished";
+  current_page: number;
+  page_count: number;
+  created_at: string;
+};
+
 function makeClient(
   supabaseUrl: string,
   supabaseAnonKey: string,
@@ -42,6 +66,7 @@ export default function HomeApp(
   );
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const [joinedRooms, setJoinedRooms] = useState<JoinedRoom[]>([]);
   const [message, setMessage] = useState("");
 
   const supabase = useMemo(
@@ -58,6 +83,53 @@ export default function HomeApp(
 
     let isMounted = true;
     const client = supabase;
+
+    async function loadJoinedRooms(sessionUser: User) {
+      const { data: memberRows, error: memberError } = await client
+        .from("room_members")
+        .select("room_id, joined_at")
+        .eq("user_id", sessionUser.id)
+        .order("joined_at", { ascending: false })
+        .returns<RoomMemberRow[]>();
+
+      if (memberError) {
+        throw memberError;
+      }
+
+      const roomIds = memberRows?.map((row) => row.room_id) ?? [];
+      if (roomIds.length === 0) return [];
+
+      const { data: roomRows, error: roomError } = await client
+        .from("rooms")
+        .select(
+          "id, owner_id, current_phase, current_page, page_count, created_at",
+        )
+        .in("id", roomIds)
+        .returns<RoomRow[]>();
+
+      if (roomError) {
+        throw roomError;
+      }
+
+      const roomsById = new Map(
+        (roomRows ?? []).map((room) => [room.id, room]),
+      );
+
+      return (memberRows ?? []).flatMap((memberRow) => {
+        const room = roomsById.get(memberRow.room_id);
+        if (!room) return [];
+
+        return [{
+          id: room.id,
+          ownerId: room.owner_id,
+          currentPhase: room.current_phase,
+          currentPage: room.current_page,
+          pageCount: room.page_count,
+          createdAt: room.created_at,
+          joinedAt: memberRow.joined_at,
+        }];
+      });
+    }
 
     async function loadSession() {
       const { data, error } = await client.auth.getSession();
@@ -89,8 +161,21 @@ export default function HomeApp(
         return;
       }
 
+      let nextJoinedRooms: JoinedRoom[] = [];
+      try {
+        nextJoinedRooms = await loadJoinedRooms(sessionUser);
+      } catch (roomsError) {
+        if (!isMounted) return;
+        setMessage(
+          roomsError instanceof Error
+            ? roomsError.message
+            : "参加した部屋を取得できません。",
+        );
+      }
+
       setUser(sessionUser);
       setProfile(profileData);
+      setJoinedRooms(nextJoinedRooms);
       setState("ready");
     }
 
@@ -104,6 +189,7 @@ export default function HomeApp(
   function handleAuthenticated(authProfile: AuthProfile) {
     setUser(authProfile.user);
     setProfile({ id: authProfile.user.id, username: authProfile.username });
+    setJoinedRooms([]);
     setMessage("");
     setState("ready");
   }
@@ -145,8 +231,27 @@ export default function HomeApp(
     await supabase.auth.signOut();
     setUser(null);
     setProfile(null);
+    setJoinedRooms([]);
     setMessage("");
     setState("needs-auth");
+  }
+
+  function formatRoomDate(value: string) {
+    return new Intl.DateTimeFormat("ja-JP", {
+      month: "numeric",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date(value));
+  }
+
+  function formatRoomPhase(room: JoinedRoom) {
+    if (room.currentPhase === "waiting") return "待合中";
+    if (room.currentPhase === "title") return "タイトル提出";
+    if (room.currentPhase === "page") {
+      return `${room.currentPage} / ${room.pageCount}ページ`;
+    }
+    return "完了";
   }
 
   if (state === "checking") {
@@ -184,6 +289,32 @@ export default function HomeApp(
       >
         {state === "creating" ? "部屋を作っています" : "部屋を作る"}
       </button>
+
+      <section class="joined-rooms-block">
+        <p class="field-label">参加した部屋</p>
+        {joinedRooms.length === 0
+          ? <p class="muted">まだ参加した部屋はありません。</p>
+          : (
+            <ul class="joined-room-list">
+              {joinedRooms.map((room) => (
+                <li key={room.id}>
+                  <a href={`/rooms/${room.id}`}>
+                    <span>
+                      {room.ownerId === user?.id
+                        ? "自分の部屋"
+                        : "参加した部屋"}
+                    </span>
+                    <b>{formatRoomPhase(room)}</b>
+                    <small>
+                      参加 {formatRoomDate(room.joinedAt)}
+                    </small>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+      </section>
+
       <button
         type="button"
         class="secondary-button"
