@@ -237,6 +237,26 @@ button:disabled {
   padding-top: 14px;
 }
 
+.profile-heading {
+  align-items: center;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.profile-heading h2 {
+  margin-bottom: 0;
+}
+
+.profile-heading .compact-button {
+  padding: 0 14px;
+  width: auto;
+}
+
+.username-edit-form {
+  margin-top: 16px;
+}
+
 .joined-rooms-block {
   border-top: 1px solid var(--line);
   margin-top: 20px;

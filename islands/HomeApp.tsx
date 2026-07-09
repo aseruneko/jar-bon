@@ -73,6 +73,8 @@ export default function HomeApp(
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [joinedRooms, setJoinedRooms] = useState<JoinedRoom[]>([]);
+  const [isEditingUsername, setIsEditingUsername] = useState(false);
+  const [usernameInput, setUsernameInput] = useState("");
   const [message, setMessage] = useState("");
 
   const supabase = useMemo(
@@ -197,6 +199,7 @@ export default function HomeApp(
 
       setUser(sessionUser);
       setProfile(profileData);
+      setUsernameInput(profileData.username);
       setJoinedRooms(nextJoinedRooms);
       setState("ready");
     }
@@ -211,9 +214,35 @@ export default function HomeApp(
   function handleAuthenticated(authProfile: AuthProfile) {
     setUser(authProfile.user);
     setProfile({ id: authProfile.user.id, username: authProfile.username });
+    setUsernameInput(authProfile.username);
     setJoinedRooms([]);
     setMessage("");
     setState("ready");
+  }
+
+  async function handleUpdateUsername(event: Event) {
+    event.preventDefault();
+    if (!supabase || !user) return;
+
+    const nextUsername = usernameInput.trim();
+    if (nextUsername.length < 2 || nextUsername.length > 24) {
+      setMessage("ユーザネームは2〜24文字で入力してください。");
+      return;
+    }
+
+    setMessage("");
+    const { error } = await supabase
+      .from("profiles")
+      .update({ username: nextUsername, updated_at: new Date().toISOString() })
+      .eq("id", user.id);
+
+    if (error) {
+      setMessage(error.message);
+      return;
+    }
+
+    setProfile({ id: user.id, username: nextUsername });
+    setIsEditingUsername(false);
   }
 
   async function handleCreateRoom() {
@@ -254,6 +283,8 @@ export default function HomeApp(
     setUser(null);
     setProfile(null);
     setJoinedRooms([]);
+    setIsEditingUsername(false);
+    setUsernameInput("");
     setMessage("");
     setState("needs-auth");
   }
@@ -304,7 +335,41 @@ export default function HomeApp(
   return (
     <div class="auth-card">
       <p class="status-label">ログイン中</p>
-      <h2>{profile?.username ?? "名無しの書き手"}</h2>
+      <div class="profile-heading">
+        <h2>{profile?.username ?? "名無しの書き手"}</h2>
+        <button
+          type="button"
+          class="secondary-button compact-button"
+          onClick={() => {
+            setUsernameInput(profile?.username ?? "");
+            setIsEditingUsername((current) => !current);
+          }}
+        >
+          {isEditingUsername ? "閉じる" : "名前変更"}
+        </button>
+      </div>
+      {isEditingUsername && (
+        <form class="username-edit-form" onSubmit={handleUpdateUsername}>
+          <label class="field-label" htmlFor="username-edit">
+            ユーザネーム
+          </label>
+          <div class="share-row">
+            <input
+              id="username-edit"
+              type="text"
+              maxLength={24}
+              value={usernameInput}
+              onInput={(event) =>
+                setUsernameInput(
+                  (event.currentTarget as HTMLInputElement).value,
+                )}
+            />
+            <button type="submit" class="compact-button">
+              保存
+            </button>
+          </div>
+        </form>
+      )}
       <p class="muted">
         部屋を作ると待合 URL
         が発行されます。友だちに共有して同じ部屋へ招待できます。
