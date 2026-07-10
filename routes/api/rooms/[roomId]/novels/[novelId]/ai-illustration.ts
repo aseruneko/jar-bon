@@ -25,8 +25,13 @@ type FinishedNovel = {
 type GameState = {
   room: {
     currentPhase: string;
+    aiGenerationEnabled?: boolean;
   };
   results: FinishedNovel[];
+};
+
+type RoomAiSettings = {
+  ai_generation_enabled: boolean;
 };
 
 const missingOpenAiKeyMessage = "OPENAI_API_KEY がありません";
@@ -185,6 +190,22 @@ export const handler: Handlers = {
     const gameState = gameStateData as GameState;
     if (gameState.room.currentPhase !== "finished") {
       return jsonResponse({ error: "Room is not finished" }, 400);
+    }
+
+    const { data: aiSettings, error: aiSettingsError } = await supabase
+      .from("rooms")
+      .select("ai_generation_enabled")
+      .eq("id", roomId)
+      .maybeSingle<RoomAiSettings>();
+
+    if (aiSettingsError) {
+      return jsonResponse({ error: aiSettingsError.message }, 403);
+    }
+
+    if (aiSettings?.ai_generation_enabled === false) {
+      return jsonResponse({
+        error: "AI generation is disabled for this room",
+      }, 403);
     }
 
     const novel = gameState.results.find((result) =>

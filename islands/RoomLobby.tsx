@@ -44,6 +44,7 @@ type RoomState = {
   assignmentMode: "fixed" | "random";
   writingMode: "standard" | "rich";
   votingEnabled: boolean;
+  aiGenerationEnabled: boolean;
   isPublic: boolean;
 };
 
@@ -141,6 +142,9 @@ export default function RoomLobby(
     "standard" | "rich"
   >("standard");
   const [votingEnabledInput, setVotingEnabledInput] = useState(false);
+  const [aiGenerationEnabledInput, setAiGenerationEnabledInput] = useState(
+    true,
+  );
   const [voteSelection, setVoteSelection] = useState<
     Partial<Record<VoteCategory, string>>
   >({});
@@ -212,11 +216,20 @@ export default function RoomLobby(
     }
 
     const nextState = data as GameState;
+    const { data: roomSettings } = await client
+      .from("rooms")
+      .select("ai_generation_enabled")
+      .eq("id", roomId)
+      .maybeSingle<{ ai_generation_enabled: boolean }>();
+
+    nextState.room.aiGenerationEnabled = roomSettings?.ai_generation_enabled ??
+      true;
     setGameState(nextState);
     setPageCountInput(nextState.room.pageCount);
     setAssignmentModeInput(nextState.room.assignmentMode);
     setWritingModeInput(nextState.room.writingMode);
     setVotingEnabledInput(nextState.room.votingEnabled);
+    setAiGenerationEnabledInput(nextState.room.aiGenerationEnabled);
     setVoteSelection(nextState.ownVotes ?? {});
     setTimerInput(
       nextState.room.timerMinutes === null
@@ -521,6 +534,25 @@ export default function RoomLobby(
     const { error } = await supabase.rpc("set_room_voting_enabled", {
       target_room_id: roomId,
       next_voting_enabled: votingEnabledInput,
+    });
+
+    if (error) {
+      setMessage(error.message);
+      setViewState("ready");
+      return;
+    }
+
+    await loadGameState(supabase);
+  }
+
+  async function handleSetAiGenerationEnabled() {
+    if (!supabase) return;
+
+    setMessage("");
+    setViewState("saving");
+    const { error } = await supabase.rpc("set_room_ai_generation_enabled", {
+      target_room_id: roomId,
+      next_ai_generation_enabled: aiGenerationEnabledInput,
     });
 
     if (error) {
@@ -879,6 +911,9 @@ export default function RoomLobby(
           <p class="muted">
             投票: {room.votingEnabled ? "あり" : "なし"}
           </p>
+          <p class="muted">
+            AI生成: {room.aiGenerationEnabled ? "許可" : "禁止"}
+          </p>
           {room.currentPhase === "finished" && (
             <p class="muted">
               公開: {room.isPublic ? "公開中" : "非公開"}
@@ -1035,6 +1070,35 @@ export default function RoomLobby(
               class="secondary-button compact-button"
               disabled={!isOwner || viewState === "saving"}
               onClick={handleSetVotingEnabled}
+            >
+              保存
+            </button>
+          </div>
+
+          <label
+            class="field-label setting-label"
+            htmlFor="ai-generation-enabled"
+          >
+            AI感想とAI挿絵の生成
+          </label>
+          <div class="share-row">
+            <select
+              id="ai-generation-enabled"
+              value={aiGenerationEnabledInput ? "true" : "false"}
+              disabled={!isOwner || viewState === "saving"}
+              onChange={(event) =>
+                setAiGenerationEnabledInput(
+                  (event.currentTarget as HTMLSelectElement).value === "true",
+                )}
+            >
+              <option value="true">許可する</option>
+              <option value="false">許可しない</option>
+            </select>
+            <button
+              type="button"
+              class="secondary-button compact-button"
+              disabled={!isOwner || viewState === "saving"}
+              onClick={handleSetAiGenerationEnabled}
             >
               保存
             </button>
@@ -1223,7 +1287,7 @@ export default function RoomLobby(
               novels={gameState.results}
               renderAiReviewAction={(novel) => (
                 <>
-                  {!novel.aiReview?.reviewText && (
+                  {room.aiGenerationEnabled && !novel.aiReview?.reviewText && (
                     <button
                       type="button"
                       class="secondary-button"
@@ -1239,7 +1303,8 @@ export default function RoomLobby(
               )}
               renderAiIllustrationAction={(novel) => (
                 <>
-                  {!novel.aiIllustration?.imageBase64 && (
+                  {room.aiGenerationEnabled &&
+                    !novel.aiIllustration?.imageBase64 && (
                     <button
                       type="button"
                       class="secondary-button"
