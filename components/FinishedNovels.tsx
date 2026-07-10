@@ -8,6 +8,13 @@ export type AiReview = {
   createdAt: string;
 };
 
+export type AiIllustration = {
+  imageBase64: string;
+  mimeType: string;
+  promptText: string;
+  createdAt: string;
+};
+
 export type FinishedPage = {
   pageNumber: number;
   body: string;
@@ -22,11 +29,13 @@ export type FinishedNovel = {
   ownerUsername: string;
   pages: FinishedPage[];
   aiReview: AiReview | null;
+  aiIllustration: AiIllustration | null;
 };
 
 type Props = {
   novels: FinishedNovel[];
   renderAiReviewAction?: (novel: FinishedNovel) => ComponentChildren;
+  renderAiIllustrationAction?: (novel: FinishedNovel) => ComponentChildren;
 };
 
 function renderTextBody(
@@ -42,12 +51,13 @@ function renderTextBody(
 }
 
 export default function FinishedNovels(
-  { novels, renderAiReviewAction }: Props,
+  { novels, renderAiReviewAction, renderAiIllustrationAction }: Props,
 ) {
   return (
     <>
       {novels.map((novel) => {
         const aiReviewAction = renderAiReviewAction?.(novel);
+        const aiIllustrationAction = renderAiIllustrationAction?.(novel);
 
         return (
           <article class="result-novel" key={novel.novelId}>
@@ -71,6 +81,20 @@ export default function FinishedNovels(
                 {novel.aiReview?.reviewText
                   ? <p class="ai-review-text">{novel.aiReview.reviewText}</p>
                   : aiReviewAction}
+              </section>
+            )}
+            {(novel.aiIllustration?.imageBase64 || aiIllustrationAction) && (
+              <section class="ai-illustration-block">
+                <p class="status-label">AI挿絵</p>
+                {novel.aiIllustration?.imageBase64
+                  ? (
+                    <img
+                      class="ai-illustration-image"
+                      src={`data:${novel.aiIllustration.mimeType};base64,${novel.aiIllustration.imageBase64}`}
+                      alt={`${novel.title} のAI挿絵`}
+                    />
+                  )
+                  : aiIllustrationAction}
               </section>
             )}
           </article>

@@ -155,6 +155,7 @@ export default function RoomLobby(
   const [publishSaving, setPublishSaving] = useState(false);
   const [deleteSaving, setDeleteSaving] = useState(false);
   const [aiReviewingNovelId, setAiReviewingNovelId] = useState("");
+  const [aiIllustratingNovelId, setAiIllustratingNovelId] = useState("");
   const [publicRoomState, setPublicRoomState] = useState<
     PublicRoomState | null
   >(null);
@@ -401,6 +402,16 @@ export default function RoomLobby(
           event: "*",
           schema: "public",
           table: "novel_ai_reviews",
+          filter: `room_id=eq.${roomId}`,
+        },
+        reload,
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "novel_ai_illustrations",
           filter: `room_id=eq.${roomId}`,
         },
         reload,
@@ -666,6 +677,48 @@ export default function RoomLobby(
 
     if (!response.ok) {
       setMessage(responseJson?.error ?? "AI感想を生成できませんでした。");
+      return;
+    }
+
+    await loadGameState(supabase);
+  }
+
+  async function handleCreateAiIllustration(novelId: string) {
+    if (!supabase) return;
+
+    setMessage("");
+    setAiIllustratingNovelId(novelId);
+
+    const { data: sessionData, error: sessionError } = await supabase.auth
+      .getSession();
+    const token = sessionData.session?.access_token ?? "";
+
+    if (sessionError || !token) {
+      setAiIllustratingNovelId("");
+      setMessage(sessionError?.message ?? "Authentication is required");
+      return;
+    }
+
+    const response = await fetch(
+      `/api/rooms/${encodeURIComponent(roomId)}/novels/${
+        encodeURIComponent(novelId)
+      }/ai-illustration`,
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${token}`,
+        },
+      },
+    );
+
+    const responseJson = await response.json().catch(() => null) as
+      | { error?: string }
+      | null;
+
+    setAiIllustratingNovelId("");
+
+    if (!response.ok) {
+      setMessage(responseJson?.error ?? "AI挿絵を生成できませんでした。");
       return;
     }
 
@@ -1180,6 +1233,22 @@ export default function RoomLobby(
                       {aiReviewingNovelId === novel.novelId
                         ? "感想を書いています"
                         : "AIに感想を書いてもらう"}
+                    </button>
+                  )}
+                </>
+              )}
+              renderAiIllustrationAction={(novel) => (
+                <>
+                  {!novel.aiIllustration?.imageBase64 && (
+                    <button
+                      type="button"
+                      class="secondary-button"
+                      disabled={aiIllustratingNovelId === novel.novelId}
+                      onClick={() => handleCreateAiIllustration(novel.novelId)}
+                    >
+                      {aiIllustratingNovelId === novel.novelId
+                        ? "挿絵を描いています"
+                        : "AIに挿絵を描いてもらう"}
                     </button>
                   )}
                 </>
