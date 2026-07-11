@@ -45,13 +45,16 @@ type RoomState = {
   writingMode: "standard" | "rich";
   votingEnabled: boolean;
   aiGenerationEnabled: boolean;
+  aiParticipantCount: number;
   isPublic: boolean;
 };
 
 type Member = {
   userId: string;
+  aiParticipantId?: string | null;
   username: string;
   joinedAt: string;
+  isAi?: boolean;
   hasSubmitted: boolean;
 };
 
@@ -145,6 +148,7 @@ export default function RoomLobby(
   const [aiGenerationEnabledInput, setAiGenerationEnabledInput] = useState(
     true,
   );
+  const [aiParticipantCountInput, setAiParticipantCountInput] = useState(0);
   const [voteSelection, setVoteSelection] = useState<
     Partial<Record<VoteCategory, string>>
   >({});
@@ -160,6 +164,8 @@ export default function RoomLobby(
   const [deleteSaving, setDeleteSaving] = useState(false);
   const [aiReviewingNovelId, setAiReviewingNovelId] = useState("");
   const [aiIllustratingNovelId, setAiIllustratingNovelId] = useState("");
+  const [aiWritingRunning, setAiWritingRunning] = useState(false);
+  const [aiWritingBlockedKey, setAiWritingBlockedKey] = useState("");
   const [publicRoomState, setPublicRoomState] = useState<
     PublicRoomState | null
   >(null);
@@ -180,8 +186,17 @@ export default function RoomLobby(
   const pendingMembers = isWritingPhase
     ? members.filter((member) => !member.hasSubmitted)
     : [];
+  const pendingHumanMembers = pendingMembers.filter((member) => !member.isAi);
+  const pendingAiMembers = pendingMembers.filter((member) => member.isAi);
+  const aiWritingRunKey = room && pendingAiMembers.length > 0
+    ? [
+      room.currentPhase,
+      room.currentPage,
+      pendingAiMembers.map((member) => member.userId).join(","),
+    ].join(":")
+    : "";
   const canNudge = Boolean(
-    gameState?.hasSubmitted && pendingMembers.length > 0,
+    gameState?.hasSubmitted && pendingHumanMembers.length > 0,
   );
   const visibleNudges = gameState?.hasSubmitted ? [] : gameState?.nudges ?? [];
   const timerRemainingMs = room?.currentPhase === "page" &&
@@ -230,6 +245,7 @@ export default function RoomLobby(
     setWritingModeInput(nextState.room.writingMode);
     setVotingEnabledInput(nextState.room.votingEnabled);
     setAiGenerationEnabledInput(nextState.room.aiGenerationEnabled);
+    setAiParticipantCountInput(nextState.room.aiParticipantCount ?? 0);
     setVoteSelection(nextState.ownVotes ?? {});
     setTimerInput(
       nextState.room.timerMinutes === null
@@ -352,6 +368,16 @@ export default function RoomLobby(
       .on(
         "postgres_changes",
         {
+          event: "*",
+          schema: "public",
+          table: "room_ai_participants",
+          filter: `room_id=eq.${roomId}`,
+        },
+        reload,
+      )
+      .on(
+        "postgres_changes",
+        {
           event: "UPDATE",
           schema: "public",
           table: "rooms",
@@ -435,6 +461,26 @@ export default function RoomLobby(
       supabase.removeChannel(channel);
     };
   }, [supabase, user, roomId, viewState]);
+
+  useEffect(() => {
+    if (!supabase || !user || !gameState || aiWritingRunning) return;
+    if (
+      gameState.room.currentPhase !== "title" &&
+      gameState.room.currentPhase !== "page"
+    ) return;
+    if (pendingAiMembers.length === 0) return;
+    if (aiWritingBlockedKey && aiWritingBlockedKey === aiWritingRunKey) return;
+
+    runAiParticipants();
+  }, [
+    supabase,
+    user,
+    gameState,
+    aiWritingRunning,
+    pendingAiMembers.length,
+    aiWritingBlockedKey,
+    aiWritingRunKey,
+  ]);
 
   async function handleAuthenticated(authProfile: AuthProfile) {
     if (!supabase) return;
@@ -564,6 +610,28 @@ export default function RoomLobby(
     await loadGameState(supabase);
   }
 
+  async function handleSetAiParticipantCount() {
+    if (!supabase) return;
+
+    setMessage("");
+    setViewState("saving");
+    const { error } = await supabase.rpc("set_room_ai_participant_count", {
+      target_room_id: roomId,
+      next_ai_participant_count: Math.min(
+        4,
+        Math.max(0, aiParticipantCountInput),
+      ),
+    });
+
+    if (error) {
+      setMessage(error.message);
+      setViewState("ready");
+      return;
+    }
+
+    await loadGameState(supabase);
+  }
+
   async function handleStartGame() {
     if (!supabase) return;
 
@@ -670,6 +738,49 @@ export default function RoomLobby(
       return;
     }
 
+    await loadGameState(supabase);
+  }
+
+  async function runAiParticipants() {
+    if (!supabase || aiWritingRunning || pendingAiMembers.length === 0) return;
+
+    const runKey = aiWritingRunKey;
+    setAiWritingRunning(true);
+
+    const { data: sessionData, error: sessionError } = await supabase.auth
+      .getSession();
+    const token = sessionData.session?.access_token ?? "";
+
+    if (sessionError || !token) {
+      setAiWritingRunning(false);
+      setAiWritingBlockedKey(runKey);
+      setMessage(sessionError?.message ?? "Authentication is required");
+      return;
+    }
+
+    const response = await fetch(
+      `/api/rooms/${encodeURIComponent(roomId)}/ai-participants/run`,
+      {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${token}`,
+        },
+      },
+    );
+
+    const responseJson = await response.json().catch(() => null) as
+      | { error?: string }
+      | null;
+
+    setAiWritingRunning(false);
+
+    if (!response.ok) {
+      setAiWritingBlockedKey(runKey);
+      setMessage(responseJson?.error ?? "AI参加者の執筆に失敗しました。");
+      return;
+    }
+
+    setAiWritingBlockedKey("");
     await loadGameState(supabase);
   }
 
@@ -914,6 +1025,9 @@ export default function RoomLobby(
           <p class="muted">
             AI生成: {room.aiGenerationEnabled ? "許可" : "禁止"}
           </p>
+          <p class="muted">
+            AI参加者: {room.aiParticipantCount ?? 0}人
+          </p>
           {room.currentPhase === "finished" && (
             <p class="muted">
               公開: {room.isPublic ? "公開中" : "非公開"}
@@ -1103,6 +1217,35 @@ export default function RoomLobby(
               保存
             </button>
           </div>
+
+          <label class="field-label setting-label" htmlFor="ai-participants">
+            AI参加者
+          </label>
+          <div class="share-row">
+            <select
+              id="ai-participants"
+              value={String(aiParticipantCountInput)}
+              disabled={!isOwner || viewState === "saving"}
+              onChange={(event) =>
+                setAiParticipantCountInput(
+                  Number((event.currentTarget as HTMLSelectElement).value),
+                )}
+            >
+              {[0, 1, 2, 3, 4].map((count) => (
+                <option key={count} value={String(count)}>
+                  {count}人
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              class="secondary-button compact-button"
+              disabled={!isOwner || viewState === "saving"}
+              onClick={handleSetAiParticipantCount}
+            >
+              保存
+            </button>
+          </div>
         </div>
       )}
 
@@ -1113,7 +1256,10 @@ export default function RoomLobby(
             <li key={member.userId}>
               <span>{member.username}</span>
               <span class="member-badges">
-                {room.ownerId === member.userId && <b>オーナー</b>}
+                {member.isAi && <b>AI</b>}
+                {!member.isAi && room.ownerId === member.userId && (
+                  <b>オーナー</b>
+                )}
                 {(room.currentPhase === "title" ||
                   room.currentPhase === "page") && (
                   <b>{member.hasSubmitted ? "提出済み" : "執筆中"}</b>
@@ -1136,6 +1282,8 @@ export default function RoomLobby(
           </button>
         </div>
       )}
+
+      {aiWritingRunning && <p class="muted">AI参加者が執筆しています。</p>}
 
       {room.currentPhase === "waiting" && isOwner && (
         <button
