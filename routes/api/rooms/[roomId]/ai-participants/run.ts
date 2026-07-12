@@ -123,7 +123,7 @@ async function createOpenAiText(
     throw new Error(errorBody || "AI参加者の執筆に失敗しました。");
   }
 
-  const responseJson = await openAiResponse.json() as Record<string, unknown>;
+  const responseJson = (await openAiResponse.json()) as Record<string, unknown>;
   const outputText = extractOutputText(responseJson);
   if (!outputText) {
     throw new Error("AI参加者の執筆に失敗しました。");
@@ -236,9 +236,10 @@ async function createAiPage(
       [
         "あなたは友人同士のリレー小説会に参加するAI書き手です。",
         "タイトルと直前ページだけを参考に、次の1ページを書いてください。",
+        "また、もし担当が最終ページなら、必ず物語を終わらせてください。",
         "他のページや結末は想像で補いすぎず、次の人が続きを書きやすい余白を残してください。",
         "日本語で、本文だけを出力してください。見出し、説明、箇条書きは不要です。",
-        "1文字以上4000文字以内にしてください。",
+        "1文字以上2000文字以内にしてください。",
       ].join("\n"),
       truncateForPrompt(
         [
@@ -275,9 +276,8 @@ export const handler: Handlers = {
     const roomId = ctx.params.roomId;
     const supabase = makeSupabaseClient(token);
 
-    const { data: userData, error: userError } = await supabase.auth.getUser(
-      token,
-    );
+    const { data: userData, error: userError } =
+      await supabase.auth.getUser(token);
     if (userError || !userData.user) {
       return jsonResponse({ error: "Authentication is required" }, 401);
     }
@@ -287,9 +287,12 @@ export const handler: Handlers = {
       { target_room_id: roomId },
     );
     if (gameStateError || !gameStateData) {
-      return jsonResponse({
-        error: gameStateError?.message ?? "ゲーム状態を取得できません。",
-      }, 403);
+      return jsonResponse(
+        {
+          error: gameStateError?.message ?? "ゲーム状態を取得できません。",
+        },
+        403,
+      );
     }
 
     const gameState = gameStateData as GameState;
@@ -300,8 +303,8 @@ export const handler: Handlers = {
       return jsonResponse({ submitted: 0 });
     }
 
-    const pendingAiParticipants = gameState.members.filter((member) =>
-      member.isAi && member.aiParticipantId && !member.hasSubmitted
+    const pendingAiParticipants = gameState.members.filter(
+      (member) => member.isAi && member.aiParticipantId && !member.hasSubmitted,
     );
     if (pendingAiParticipants.length === 0) {
       return jsonResponse({ submitted: 0 });
@@ -340,11 +343,15 @@ export const handler: Handlers = {
         submitted += 1;
       }
     } catch (error) {
-      return jsonResponse({
-        error: error instanceof Error
-          ? error.message
-          : "AI参加者の執筆に失敗しました。",
-      }, 500);
+      return jsonResponse(
+        {
+          error:
+            error instanceof Error
+              ? error.message
+              : "AI参加者の執筆に失敗しました。",
+        },
+        500,
+      );
     }
 
     return jsonResponse({ submitted });
