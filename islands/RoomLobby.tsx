@@ -103,10 +103,37 @@ type ProgressNudge = {
   createdAt: string;
 };
 
+type AiPersonality =
+  | "normal"
+  | "weird"
+  | "wild"
+  | "romance"
+  | "battle"
+  | "detective"
+  | "space"
+  | "surveillance";
+
+type AiParticipantSetting = {
+  id: string;
+  slot: number;
+  personality: AiPersonality;
+};
+
 const voteCategories: { category: VoteCategory; label: string }[] = [
   { category: "favorite", label: "一番好き" },
   { category: "want_sequel", label: "続きが読みたい" },
   { category: "chaos", label: "一番カオス" },
+];
+
+const aiPersonalityOptions: { value: AiPersonality; label: string }[] = [
+  { value: "normal", label: "ふつうAI" },
+  { value: "weird", label: "へんなAI" },
+  { value: "wild", label: "あばれAI" },
+  { value: "romance", label: "恋愛AI" },
+  { value: "battle", label: "バトルAI" },
+  { value: "detective", label: "探偵AI" },
+  { value: "space", label: "宇宙AI" },
+  { value: "surveillance", label: "監視AI" },
 ];
 
 function makeClient(
@@ -149,6 +176,10 @@ export default function RoomLobby(
     true,
   );
   const [aiParticipantCountInput, setAiParticipantCountInput] = useState(0);
+  const [aiParticipants, setAiParticipants] = useState<
+    AiParticipantSetting[]
+  >([]);
+  const [aiPersonalitySavingId, setAiPersonalitySavingId] = useState("");
   const [voteSelection, setVoteSelection] = useState<
     Partial<Record<VoteCategory, string>>
   >({});
@@ -236,10 +267,20 @@ export default function RoomLobby(
       .select("ai_generation_enabled")
       .eq("id", roomId)
       .maybeSingle<{ ai_generation_enabled: boolean }>();
+    const { data: aiParticipantRows, error: aiParticipantRowsError } =
+      await client
+        .from("room_ai_participants")
+        .select("id,slot,personality")
+        .eq("room_id", roomId)
+        .order("slot")
+        .returns<AiParticipantSetting[]>();
+
+    if (aiParticipantRowsError) setMessage(aiParticipantRowsError.message);
 
     nextState.room.aiGenerationEnabled = roomSettings?.ai_generation_enabled ??
       true;
     setGameState(nextState);
+    setAiParticipants(aiParticipantRows ?? []);
     setPageCountInput(nextState.room.pageCount);
     setAssignmentModeInput(nextState.room.assignmentMode);
     setWritingModeInput(nextState.room.writingMode);
@@ -626,6 +667,31 @@ export default function RoomLobby(
     if (error) {
       setMessage(error.message);
       setViewState("ready");
+      return;
+    }
+
+    await loadGameState(supabase);
+  }
+
+  async function handleSetAiPersonality(
+    participant: AiParticipantSetting,
+  ) {
+    if (!supabase) return;
+
+    setMessage("");
+    setAiPersonalitySavingId(participant.id);
+    const { error } = await supabase.rpc(
+      "set_room_ai_participant_personality",
+      {
+        target_room_id: roomId,
+        target_ai_participant_id: participant.id,
+        next_personality: participant.personality,
+      },
+    );
+
+    setAiPersonalitySavingId("");
+    if (error) {
+      setMessage(error.message);
       return;
     }
 
@@ -1246,6 +1312,56 @@ export default function RoomLobby(
               保存
             </button>
           </div>
+
+          {aiParticipants.length > 0 && (
+            <div class="ai-personality-settings">
+              {aiParticipants.map((participant) => (
+                <div key={participant.id}>
+                  <label
+                    class="field-label"
+                    htmlFor={`ai-personality-${participant.id}`}
+                  >
+                    AI {participant.slot} の個性
+                  </label>
+                  <div class="share-row">
+                    <select
+                      id={`ai-personality-${participant.id}`}
+                      value={participant.personality}
+                      disabled={!isOwner || aiPersonalitySavingId !== ""}
+                      onChange={(event) => {
+                        const personality =
+                          (event.currentTarget as HTMLSelectElement)
+                            .value as AiPersonality;
+                        setAiParticipants((current) =>
+                          current.map((currentParticipant) =>
+                            currentParticipant.id === participant.id
+                              ? { ...currentParticipant, personality }
+                              : currentParticipant
+                          )
+                        );
+                      }}
+                    >
+                      {aiPersonalityOptions.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      class="secondary-button compact-button"
+                      disabled={!isOwner || aiPersonalitySavingId !== ""}
+                      onClick={() => handleSetAiPersonality(participant)}
+                    >
+                      {aiPersonalitySavingId === participant.id
+                        ? "保存中"
+                        : "保存"}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

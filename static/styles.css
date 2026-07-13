@@ -455,6 +455,12 @@ button:disabled {
   margin-top: 18px;
 }
 
+.ai-personality-settings {
+  display: grid;
+  gap: 14px;
+  margin-top: 16px;
+}
+
 .nudge-send-block {
   margin-top: 14px;
 }
